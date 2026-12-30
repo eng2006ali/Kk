@@ -11,16 +11,8 @@ for (const source of THREE_SOURCES) {
   catch (error) { threeLoadError = error; }
 }
 if (!THREE) {
-  const status = document.querySelector('#status');
-  const welcome = document.querySelector('#welcome');
-  const startButton = document.querySelector('#start');
-  if (status) status.textContent = 'تعذر تحميل محرك العرض ثلاثي الأبعاد. تحقق من اتصال الإنترنت ثم أعد تحميل الصفحة.';
-  if (startButton) {
-    startButton.textContent = 'إعادة المحاولة';
-    startButton.addEventListener('click', () => location.reload());
-  }
-  console.error('Three.js could not be loaded from the available CDNs.', threeLoadError);
-  throw threeLoadError || new Error('Three.js unavailable');
+  // Keep the page usable even when a CDN is blocked: the built-in 2D renderer is activated below.
+  console.warn('Three.js unavailable; a compatible canvas renderer will be used.', threeLoadError);
 }
 
 const canvas=document.querySelector('#scene');
@@ -40,10 +32,11 @@ const ease=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
 const phrase=i=>words[(i%words.length+words.length)%words.length];
 
 let renderer,scene,camera,clock;
+let fallbackMode=false,fallbackCanvas=null,fallbackCtx=null,fallbackStart=0;
 let dust=null, dustSeed=[];
-let petalGroups=[],leafGroups=[],stemGroup,particleSystem,halo,flowerRoot;
+let petalGroups=[],leafGroups=[],stemGroup,particleSystem,halo,flowerRoot,bloomGroup;
 let playing=false,muted=false,startTime=0,raf=0,coreGroup;
-let pointer=null,pinchStart=null,zoom=1,panX=0,panY=0;
+let pointer=null,pinchStart=null,zoom=1,panX=0,panY=0,sceneYaw=0;
 let initialCameraZ=12.6, cameraZoom=1, audioDriven=false, particleBase=null, particleTargets=null, touchPoints=new Map(), lastPinch=0;
 
 function makeWordCanvas(kind,index=0){
@@ -140,16 +133,17 @@ function createFlower(){
  }
  // Layered tulip cup. Each petal is a curved, physically lit mesh carrying word texture.
  const layers=[
-  {count:6,radius:.23,width:1.12,height:2.32,tilt:.10,y:4.60,delay:0},
-  {count:5,radius:.13,width:1.25,height:2.12,tilt:.06,y:4.60,delay:.35},
-  {count:4,radius:0,width:1.30,height:1.92,tilt:.02,y:4.60,delay:.7}
+  {count:6,radius:.28,width:1.16,height:2.42,tilt:.02,delay:0,open:.88},
+  {count:6,radius:.17,width:1.08,height:2.30,tilt:.01,delay:.28,open:.62},
+  {count:5,radius:.06,width:.94,height:2.12,tilt:0,delay:.56,open:.38}
  ];
+ bloomGroup=new THREE.Group(); bloomGroup.position.set(0,4.78,0); flowerRoot.add(bloomGroup);
  let id=0;
  layers.forEach((layer,li)=>{
   for(let k=0;k<layer.count;k++){
    const group=new THREE.Group();
    const a=(k/layer.count)*Math.PI*2+(li===1 ? .30 : li===2 ? .08 : 0);
-   group.position.set(Math.sin(a)*layer.radius,layer.y,Math.cos(a)*layer.radius);
+   group.position.set(Math.sin(a)*layer.radius,0,Math.cos(a)*layer.radius);
    group.rotation.y=a;
    const geo=makePetalGeometry(layer.width,layer.height,.30);
    const tex=textureFromCanvas(makeWordCanvas('petal',id));
@@ -160,12 +154,12 @@ function createFlower(){
    const edgeGeo=new THREE.BufferGeometry().setFromPoints(edgePts);
    const edge=new THREE.Line(edgeGeo,new THREE.LineBasicMaterial({color:0xff8395,transparent:true,opacity:.34}));
    mesh.add(edge);
-   group.userData={open:0,target:1,delay:layer.delay+k*.12,baseTilt:layer.tilt,front:li===2};
-   group.rotation.x=0.02;group.scale.setScalar(.02);flowerRoot.add(group);petalGroups.push(group);id++;
+   group.userData={open:layer.open,target:1,delay:layer.delay+k*.075,baseTilt:layer.tilt,front:li===2,baseYaw:a,layer:li};
+   group.rotation.x=0.02;group.scale.setScalar(.02);bloomGroup.add(group);petalGroups.push(group);id++;
   }
  });
  // Golden flower heart and delicate pollen filaments, revealed as the petals open.
- coreGroup=new THREE.Group();coreGroup.position.set(0,5.35,0);coreGroup.scale.setScalar(.001);flowerRoot.add(coreGroup);
+ coreGroup=new THREE.Group();coreGroup.position.set(0,.72,0);coreGroup.scale.setScalar(.001);bloomGroup.add(coreGroup);
  const heartMat=new THREE.MeshPhysicalMaterial({color:0x8b3b12,roughness:.42,metalness:.08,clearcoat:.35});
  const heart=new THREE.Mesh(new THREE.SphereGeometry(.22,24,18),heartMat);heart.position.set(0,.13,0);heart.scale.set(.9,.7,.9);coreGroup.add(heart);
  const pollenMat=new THREE.MeshStandardMaterial({color:0xf6c85e,roughness:.48,emissive:0x4a2300,emissiveIntensity:.22});
@@ -178,7 +172,7 @@ function createFlower(){
  }
  // Sepal collar under the bloom.
  const collar=new THREE.Mesh(new THREE.ConeGeometry(.42,.48,32),new THREE.MeshStandardMaterial({color:0x387c1c,roughness:.7}));
- collar.position.y=4.52;collar.rotation.x=Math.PI;flowerRoot.add(collar);
+ collar.position.y=-.12;collar.rotation.x=Math.PI;bloomGroup.add(collar);
 }
 function createParticles(){
  const count=1900,positions=new Float32Array(count*3),colors=new Float32Array(count*3);
@@ -223,60 +217,148 @@ function init(){
  createFlower();createParticles();createHalo();createDust();clock=new THREE.Clock();
 }
 function update(t,dt){
- const stemProgress=ease((t-1.5)/5.2);
- coreGroup.scale.setScalar(Math.max(.001,ease((t-13.5)/4.5)));
+ const stemProgress=ease((t-1.2)/6.1);
  stemGroup.scale.y=Math.max(.001,stemProgress);
- stemGroup.rotation.z=.012*Math.sin(t*.7)*stemProgress;
+ stemGroup.rotation.z=.009*Math.sin(t*.62)*stemProgress;
+ // The bloom is physically attached to the growing stem, rather than floating at a fixed height.
+ const bud=ease((t-3.0)/5.0);
+ bloomGroup.position.y=.18+4.60*stemProgress;
+ bloomGroup.scale.setScalar(Math.max(.001,bud));
+ coreGroup.scale.setScalar(Math.max(.001,ease((t-15.2)/3.2)));
  leafGroups.forEach((o,i)=>{
-  const p=ease((t-4.4-o.delay)/4.2);
+  const p=ease((t-4.0-o.delay)/4.8);
   o.group.scale.setScalar(Math.max(.001,p));
-  o.group.rotation.z=(i===0?-.48:.50)*(1+.035*Math.sin(t*.8+i));
-  o.group.rotation.x=(i===0?-.08:.08)+.025*Math.sin(t*.65+i);
+  o.group.rotation.z=(i===0?-.48:.50)*(1+.025*Math.sin(t*.72+i));
+  o.group.rotation.x=(i===0?-.08:.08)+.018*Math.sin(t*.58+i);
  });
  petalGroups.forEach((p,i)=>{
-  const delay=p.userData.delay,open=ease((t-(8.5+delay))/10.5),bud=ease((t-3.8-delay*.18)/4.4);
-  p.scale.setScalar(Math.max(.001,bud));
-  p.rotation.x=.02+open*(p.userData.front ? .82 : .63)+Math.sin(t*.72+i*.83)*.018*open;
-  p.rotation.z=.018*Math.sin(t*.65+i*.7)*open;
-  p.rotation.y += Math.sin(t*.42+i*1.7)*.00055*open;
-  p.position.y=4.60+Math.sin(t*.7+i)*.018*open;
+  const delay=p.userData.delay;
+  const open=ease((t-(9.0+delay))/9.0)*p.userData.open;
+  const settle=.018*Math.sin(t*.68+i*.71)*open;
+  p.rotation.x=p.userData.baseTilt+open+settle;
+  p.rotation.z=.018*Math.sin(t*.52+i*.8)*open;
+  p.rotation.y=p.userData.baseYaw+.012*Math.sin(t*.38+i*1.4)*open;
+  p.position.y=.012*Math.sin(t*.7+i)*open;
+  p.scale.setScalar(Math.max(.001,ease((t-4.2-delay*.3)/4.0)));
  });
- const pos=particleSystem.geometry.attributes.position,gather=ease((t-.4)/7.2);
+ const pos=particleSystem.geometry.attributes.position,gather=ease((t-.35)/7.8);
  for(let i=0;i<pos.count;i++){
   const k=i*3,bx=particleBase[k],by=particleBase[k+1],bz=particleBase[k+2],tx=particleTargets[k],ty=particleTargets[k+1],tz=particleTargets[k+2];
-  const flutter=Math.sin(t*1.1+i*.37)*.035;
-  pos.setXYZ(i,bx+(tx-bx)*gather+flutter*gather,by+(ty-by)*gather+Math.sin(t*.8+i*.21)*.045*gather,bz+(tz-bz)*gather);
+  const flutter=Math.sin(t*1.05+i*.37)*.032;
+  pos.setXYZ(i,bx+(tx-bx)*gather+flutter*gather,by+(ty-by)*gather+Math.sin(t*.75+i*.21)*.04*gather,bz+(tz-bz)*gather);
  }
- pos.needsUpdate=true;particleSystem.material.opacity=t < 8 ? .78 : .16;
- halo.material.opacity=.55+.10*Math.sin(t*1.1);
- if(dust){const d=dust.geometry.attributes.position;for(let i=0;i<d.count;i++){const k=i*3;d.array[k+1]+=.0015+Math.sin(t*.7+dustSeed[i])*.0007;if(d.array[k+1]>10)d.array[k+1]=-1;}d.needsUpdate=true;}
- const push=t>20&&t<28?ease((t-20)/8):t>=28?1-ease((t-28)/5):0;
- camera.position.z=(initialCameraZ-3.0*push)/cameraZoom;
- camera.position.y=3.45-.52*push+panY;
- camera.lookAt(panX,3.28+panY*.35,0);
+ pos.needsUpdate=true;particleSystem.material.opacity=t<8.5?.78:.12;
+ halo.material.opacity=.48+.08*Math.sin(t*.9);
+ if(dust){const d=dust.geometry.attributes.position;for(let i=0;i<d.count;i++){const k=i*3;d.array[k+1]+=.0012+Math.sin(t*.7+dustSeed[i])*.0005;if(d.array[k+1]>10)d.array[k+1]=-1;}d.needsUpdate=true;}
+ const push=t>19&&t<27?ease((t-19)/8):t>=27?1-ease((t-27)/5):0;
+ camera.position.z=(14.0-2.7*push)/cameraZoom;
+ camera.position.y=4.05-.42*push+panY;
+ camera.lookAt(panX,4.05+panY*.3,0);
+ if(flowerRoot)flowerRoot.rotation.y=sceneYaw;
 }
 function render(){
  if(!playing)return;
  const elapsed=clock.getElapsedTime();
- const t=audioDriven && !music.paused ? music.currentTime : elapsed;
+ const t=audioDriven && !music.paused && Number.isFinite(music.currentTime) ? music.currentTime : elapsed;
  update(t,clock.getDelta());
  renderer.render(scene,camera);
  if(t<4.5)statusEl.textContent='تتجمع الكلمات من الظلام...';
  else if(t<9)statusEl.textContent='ينمو الساق وتتكون الأوراق...';
- else if(t<19)statusEl.textContent='تتفتح البتلات ثلاثية الأبعاد...';
+ else if(t<19)statusEl.textContent='تتفتح البتلات تدريجياً...';
  else if(t<29)statusEl.textContent='اقترب لقراءة كلمات الحب...';
  else statusEl.textContent='الزهرة مكتملة';
- if(audioDriven&&music.ended){playing=false;return}
+ if(audioDriven&&music.ended){playing=false;return;}
  raf=requestAnimationFrame(render);
 }
-async function start(){
- if(!renderer || !scene || !camera){statusEl.textContent='المشهد لم يجهز بعد؛ أعد تحميل الصفحة بعد التأكد من الإنترنت.';return;}
- welcome.classList.add('hidden');playing=true;clock.start();clock.elapsedTime=0;clock.oldTime=performance.now()/1000;
- music.currentTime=0;music.muted=muted;audioDriven=false;clock.stop();clock.start();
- try{await music.play();audioDriven=true}catch(e){statusEl.textContent='تعذر تشغيل الموسيقى؛ تأكد من وجود audio.mp3 بجانب الملفات'}
- cancelAnimationFrame(raf);raf=requestAnimationFrame(render);
+function start(){
+ if(fallbackMode){startFallback();return;}
+ if(!renderer || !scene || !camera){statusEl.textContent='المشهد لم يجهز بعد؛ تحقق من اتصال الإنترنت ثم أعد تحميل الصفحة.';return;}
+ welcome.classList.add('hidden');
+ cameraZoom=1;panX=0;panY=0;sceneYaw=0;
+ cancelAnimationFrame(raf);
+ playing=true;audioDriven=false;
+ clock.stop();clock.start();
+ // Start the visual timeline immediately; audio failure must never leave the button appearing broken.
+ music.pause();
+ try{music.currentTime=0;}catch(e){}
+ music.muted=muted;
+ const playPromise=music.play();
+ if(playPromise&&typeof playPromise.then==='function'){
+  playPromise.then(()=>{if(playing)audioDriven=true;}).catch(()=>{
+   audioDriven=false;
+   statusEl.textContent='العرض يعمل بدون موسيقى؛ تعذر تحميل ملف الصوت.';
+  });
+ }
+ raf=requestAnimationFrame(render);
 }
+function initFallback(){
+ fallbackMode=true;
+ const old=document.querySelector('#scene');
+ fallbackCanvas=document.createElement('canvas');fallbackCanvas.id='scene';fallbackCanvas.setAttribute('aria-label','زهرة من كلمات الحب');
+ old.replaceWith(fallbackCanvas);canvasFallbackResize();
+ fallbackCtx=fallbackCanvas.getContext('2d');
+}
+function canvasFallbackResize(){
+ if(!fallbackCanvas)return;
+ const dpr=Math.min(window.devicePixelRatio||1,1.5);
+ fallbackCanvas.width=Math.round(innerWidth*dpr);fallbackCanvas.height=Math.round(innerHeight*dpr);
+ fallbackCanvas.style.width='100%';fallbackCanvas.style.height='100%';
+ if(fallbackCtx)fallbackCtx.setTransform(dpr,0,0,dpr,0,0);
+}
+function drawWordPetal(ctx,x,y,w,h,angle,open,idx){
+ ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.scale(1,Math.max(.12,open));
+ const path=()=>{ctx.beginPath();ctx.moveTo(0,0);ctx.bezierCurveTo(-w*.68,-h*.25,-w*.62,-h*.88,0,-h);ctx.bezierCurveTo(w*.62,-h*.88,w*.68,-h*.25,0,0);ctx.closePath();};
+ path();ctx.save();ctx.shadowColor='rgba(255,20,60,.45)';ctx.shadowBlur=22;
+ const grad=ctx.createLinearGradient(-w*.5,-h, w*.5,0);grad.addColorStop(0,'#510015');grad.addColorStop(.28,'#b5082d');grad.addColorStop(.55,'#f13b59');grad.addColorStop(.82,'#a40028');grad.addColorStop(1,'#410012');ctx.fillStyle=grad;ctx.fill();ctx.restore();
+ ctx.save();path();ctx.clip();
+ for(let row=0;row<19;row++){
+  const yy=-h+22+row* h/20;
+  for(let col=-3;col<=3;col++){
+   ctx.save();ctx.translate(col*w*.135+(row%2)*5,yy);ctx.rotate(col*.035);
+   ctx.font=`600 ${Math.max(8,w*.075)}px Georgia,serif`;ctx.textAlign='center';ctx.fillStyle=`rgba(255,${150+((row+idx)%80)},${165+((col+3)*8)},.9)`;ctx.shadowColor='#ff5570';ctx.shadowBlur=5;
+   ctx.fillText(words[(idx+row*7+col+words.length)%words.length],0,0);ctx.restore();
+  }
+ }
+ ctx.restore();ctx.save();path();ctx.strokeStyle='rgba(255,190,205,.42)';ctx.lineWidth=1.2;ctx.stroke();ctx.restore();ctx.restore();
+}
+function fallbackRender(){
+ if(!playing)return;
+ const t=audioDriven&&!music.paused&&Number.isFinite(music.currentTime)?music.currentTime:(performance.now()-fallbackStart)/1000;
+ const ctx=fallbackCtx,w=innerWidth,h=innerHeight,dpr=Math.min(devicePixelRatio||1,1.5);
+ ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+ const bg=ctx.createRadialGradient(w*.5,h*.43,10,w*.5,h*.43,Math.max(w,h)*.7);bg.addColorStop(0,'#25030d');bg.addColorStop(.55,'#090309');bg.addColorStop(1,'#010102');ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
+ for(let i=0;i<95;i++){const x=(i*97.31%w),y=(i*173.7+t*5)%h;ctx.fillStyle=`rgba(255,${90+i%90},150,${.12+(i%4)*.05})`;ctx.beginPath();ctx.arc(x,y,1+(i%3)*.35,0,Math.PI*2);ctx.fill();}
+ const grow=ease((t-1.5)/7),open=ease((t-9)/11),cx=w*.5,base=h*.79,headY=base-grow*h*.32,scale=Math.min(w/430,h/760)*1.05;
+ ctx.save();ctx.translate(cx,0);ctx.scale(scale,scale);
+ // Stem and leaves grow from the same attachment point as the bloom.
+ ctx.save();ctx.globalAlpha=grow;ctx.strokeStyle='#347d26';ctx.lineWidth=13;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(0,base/scale);ctx.quadraticCurveTo(-5,base/scale-95,0,headY/scale+25);ctx.stroke();
+ ctx.strokeStyle='#a4d96a';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-2,base/scale);ctx.quadraticCurveTo(-7,base/scale-95,-1,headY/scale+25);ctx.stroke();
+ for(let i=0;i<2;i++){ctx.save();ctx.translate(0,base/scale-80-i*18);ctx.rotate(i?-.55:.55);ctx.fillStyle='#286b22';ctx.beginPath();ctx.moveTo(0,0);ctx.quadraticCurveTo(75,-75,155,-145);ctx.quadraticCurveTo(120,-28,0,0);ctx.fill();ctx.save();ctx.clip();ctx.fillStyle='rgba(190,255,140,.85)';ctx.font='10px Georgia';for(let y=-110;y<0;y+=16)ctx.fillText(words[(i*9+y+120)%words.length],18,y);ctx.restore();ctx.restore();}
+ ctx.restore();
+ const flowerY=headY/scale;
+ // Inner petals remain upright, outer petals open gradually into a layered tulip cup.
+ for(let layer=0;layer<3;layer++){
+  const count=layer===0?5:layer===1?5:4;
+  for(let i=0;i<count;i++){
+   const a=(i/count)*Math.PI*2+(layer*.38),spread=layer===0?open*.75:layer===1?open*.48:open*.24;
+   const x=Math.sin(a)*layer*8,y=flowerY+Math.cos(a)*layer*3;
+   drawWordPetal(ctx,x,y,layer===0?82:layer===1?76:68,layer===0?175:layer===1?165:150,a+Math.sin(a)*spread,Math.max(.2,1-spread*.32),i+layer*7);
+  }
+ }
+ ctx.restore();
+ if(t<4.5)statusEl.textContent='تتجمع الكلمات من الظلام...';else if(t<9)statusEl.textContent='ينمو الساق وتتكون الأوراق...';else if(t<20)statusEl.textContent='تتفتح البتلات تدريجياً...';else statusEl.textContent='الزهرة مكتملة';
+ if(audioDriven&&music.ended){playing=false;return;}fallbackRAF=requestAnimationFrame(fallbackRender);
+}
+let fallbackRAF=0;
+function startFallback(){
+ welcome.classList.add('hidden');cancelAnimationFrame(fallbackRAF);playing=true;audioDriven=false;fallbackStart=performance.now();
+ music.pause();try{music.currentTime=0;}catch(e){}music.muted=muted;
+ const p=music.play();if(p&&p.then)p.then(()=>{if(playing)audioDriven=true}).catch(()=>{statusEl.textContent='العرض يعمل بدون موسيقى؛ تعذر تحميل ملف الصوت.'});
+ fallbackRAF=requestAnimationFrame(fallbackRender);
+}
+
 function resize(){
+ if(fallbackMode){canvasFallbackResize();return;}
  if(!renderer)return;renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.75));renderer.setSize(innerWidth,innerHeight,false);
  camera.aspect=innerWidth/innerHeight;camera.fov=innerHeight>innerWidth?38:34;camera.updateProjectionMatrix();
 }
@@ -297,7 +379,7 @@ canvas.addEventListener('pointermove',e=>{
   if(lastPinch>0)cameraZoom=clamp(cameraZoom*(d/lastPinch),.72,1.75);
   lastPinch=d;pointer=null;
  }else if(pointer){
-  panX=clamp(panX+(e.clientX-old.x)*.0035,-1.1,1.1);panY=clamp(panY-(e.clientY-old.y)*.0035,-.65,.65);
+  sceneYaw+= (e.clientX-old.x)*.006;panY=clamp(panY-(e.clientY-old.y)*.0022,-.38,.38);
   pointer={x:e.clientX,y:e.clientY};
  }
 });
@@ -313,8 +395,7 @@ try {
   renderer.render(scene,camera);
 } catch (error) {
   console.error('Flower scene initialization failed:', error);
-  statusEl.textContent = 'تعذر تشغيل المشهد ثلاثي الأبعاد على هذا المتصفح. حدّث Chrome ثم أعد المحاولة.';
-  const startButton = document.querySelector('#start');
-  startButton.textContent = 'إعادة المحاولة';
-  startButton.addEventListener('click', () => location.reload());
+  statusEl.textContent = 'تم تفعيل وضع العرض المتوافق مع هاتفك.';
+  initFallback();
+  addEventListener('resize', resize, {passive:true});
 }
