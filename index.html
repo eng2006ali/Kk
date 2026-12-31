@@ -1,45 +1,15 @@
-<!doctype html>
-<html lang="ar">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#030204">
-  <meta name="description" content="تجربة ثلاثية الأبعاد لزهرة تتكوّن من كلمات الحب على أنغام الموسيقى.">
-  <title>زهرة من كلمات الحب</title>
-  <link rel="stylesheet" href="style.css">
-</head>
-<body>
-<main id="experience">
-  <canvas id="scene" aria-label="زهرة ثلاثية الأبعاد تتكون من كلمات الحب"></canvas>
-  <div class="vignette"></div>
-  <header class="brand">
-    <span class="eyebrow">A THOUSAND WORDS · ONE FLOWER</span>
-    <h1>زهرة من كلمات الحب</h1>
-    <p>بتلات من كلمات الحب · تجربة ثلاثية الأبعاد</p>
-  </header>
-
-  <section class="welcome" id="welcome">
-    <div class="welcome-card">
-      <div class="rose-mark">✿</div>
-      <span class="micro">A FLOWER MADE FOR YOU</span>
-      <h2>قصة حب تنمو أمامك</h2>
-      <p>اضغط لتبدأ الكلمات رحلتها، وتتجمع لتصنع زهرة تتفتح على أنغام الموسيقى.</p>
-      <button id="start" type="button"><span>▶</span> ابدأ التجربة</button>
-      <small>استخدم السماعات لتجربة أجمل · انتظر اكتمال تفتح الزهرة</small>
-    </div>
-  </section>
-
-  <div class="interface">
-    <div class="status" id="status">بانتظار البداية</div>
-    <div class="actions">
-      <button id="replay" type="button" title="إعادة العرض">↻ إعادة</button>
-      <button id="sound" type="button" title="الصوت">♫ الصوت</button>
-      <button id="full" type="button" title="ملء الشاشة">⛶</button>
-    </div>
-  </div>
-  <div class="hint" id="hint">اسحب لتدوير المشهد · استخدم إصبعين للتكبير</div>
-  <audio id="music" src="audio.mp3" preload="auto"></audio>
-</main>
-<script type="module" src="script.js"></script>
-</body>
-</html>
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>إلى حبيبتي ❤️</title>
+<link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Aref+Ruqaa:wght@700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css"></head><body>
+<div id="env"><div class="e"><i></i><b>♥</b></div><p>وصلتج رسالة يا بطتي… دوسي على الظرف</p></div>
+<div id="why"><h2>صارلنا سوة</h2><div id="count"></div><small>من ١ / ٧ / ٢٠٢٣</small><h2>ليش أحبج؟</h2><small>دوسي على كل قلب</small>
+<div id="hs"><button data-r="لأن جودج بحياتي انطى للأيام طعم ثاني">♥</button><button data-r="لأنج عوضتيني عن هواي شغلات">♥</button><button data-r="لأن ضحكتج أحلى شي">♥</button><button data-r="لأن الدفئ الي بيناتنا ما أريده يروح">♥</button><button data-r="لأنج أول شخص أتمنى أبدي وياه كل سنة">♥</button><button data-r="لأنج بطتي 🦆">♥</button></div><p id="reason"></p><button id="go">هسه اقري رسالتي 🕯️</button></div>
+<canvas id="c"></canvas>
+<button id="again" onclick="location.reload()">↻ من جديد</button>
+<div id="end">كل عام واحنا سوة يا بطتي 💞</div>
+<div id="hint"><b>أشعلي الشمعة</b><small>اسحبي الشعلة بإصبعج لحد الفتيل…</small></div>
+<div id="letter"><h1>إلى حبيبتي،</h1><div id="body"></div><button id="seal" aria-label="اقري من جديد">♥</button></div>
+<script src="script.js"></script></body></html>
